@@ -4,25 +4,34 @@ The first milestone for this Zephyr port is a standalone LED test on the
 STM32F429I Discovery. The firmware toggles green LD3 every 500 ms for a
 nominal 1 Hz blink. Hardware verification is pending.
 
-## Prepare Ubuntu 22.04
+Already have a workspace with `.venv` and the Zephyr dependencies installed?
+Skip to [one-command build](#one-command-build) or [manual build](#manual-build).
+
+The examples use `~/zephyrproject` as the workspace root. Substitute your
+workspace path if it differs. The application lives in its `stm32-doom-port/`
+subdirectory.
+
+## One-time setup
+
+### Once per Ubuntu 22.04 machine
 
 Install the host tools, Arm GNU compiler and OpenOCD.
 
-```sh
+```bash
 sudo apt update
 sudo apt install --no-install-recommends git cmake ninja-build make gperf \
     device-tree-compiler python3-venv python3-pip gcc-arm-none-eabi \
     libnewlib-arm-none-eabi openocd file xz-utils
 ```
 
-## Create a workspace and clone over SSH
+### Once per fresh clone
 
 Use an empty workspace directory. Your GitHub SSH key must already be configured.
 If you use a local SSH alias, substitute it for `github.com`.
 
-```sh
-mkdir ~/doom-workspace
-cd ~/doom-workspace
+```bash
+mkdir ~/zephyrproject
+cd ~/zephyrproject
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install west==1.5.0
@@ -36,23 +45,46 @@ The application owns the west manifest. It pins Zephyr v3.7.0 and imports
 CMSIS and the STM32 HAL. Run `west update` again after changing dependency
 revisions. Keep the application, Zephyr and modules together in the workspace.
 
-## Build
+## One-command build
 
-Run these commands from the workspace root in each new shell.
-On an existing workspace, replace `~/doom-workspace` with its actual path.
+Run the script from the application directory.
 
-```sh
-cd ~/doom-workspace
+```bash
+./build.sh     # Incremental build
+./build.sh -c  # Clean build/doom and rebuild from scratch
+./build.sh -h  # Show help without building
+```
+
+From the workspace root, use `./stm32-doom-port/build.sh`. The script finds
+the workspace from its own location, activates the workspace virtual environment,
+sets the Arm toolchain variables and builds the firmware. It leaves your shell
+unchanged and does not flash the board.
+
+## Manual build
+
+If you prefer to run west directly, activate the existing environment and
+select the compiler once per shell.
+
+```bash
+cd ~/zephyrproject
 source .venv/bin/activate
 export ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb
 export GNUARMEMB_TOOLCHAIN_PATH=/usr
+```
+
+Run this from the workspace root after each edit.
+
+```bash
 west build -b stm32f429i_disc1 -d build/doom stm32-doom-port
 ```
+
+## Inspect the build
 
 The firmware is in `build/doom/zephyr/zephyr.elf`. To check the LED mapping
 before flashing, inspect the generated device tree.
 
-```sh
+```bash
+cd ~/zephyrproject
 grep -A2 -E 'led0 =|green_led_3:' build/doom/zephyr/zephyr.dts
 ```
 
@@ -62,11 +94,13 @@ in `boards/stm32f429i_disc1.overlay` currently retains the board defaults.
 ## Flash and verify
 
 Connect the ST-LINK USB port with a data cable. In a VM, pass the ST-LINK
-device through to the guest. The following command replaces the board's
+device through to the guest. The following commands flash the last successful build and replace the board's
 existing firmware using OpenOCD.
 
-```sh
-west flash -d build/doom --runner openocd
+```bash
+cd ~/zephyrproject
+source .venv/bin/activate
+west flash --skip-rebuild -d build/doom --runner openocd
 ```
 
 Check that LD3 turns on and off about once per second, with roughly equal
