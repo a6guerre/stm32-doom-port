@@ -105,3 +105,39 @@ west flash --skip-rebuild -d build/doom --runner openocd
 
 Check that LD3 turns on and off about once per second, with roughly equal
 on and off times. Count ten rising edges over ten seconds to check the rate.
+
+## Vim debugging
+
+From the project root, use an ELF matching the firmware on the board.
+The existing build contains debug symbols. Optimizations can move breakpoints
+and hide variables. If the ELF is missing, run `./build.sh` first.
+
+1. Start `openocd -f board/stm32f429disc1.cfg` in another terminal, or reuse
+   your existing OpenOCD server. Leave port 3333 free of other GDB clients.
+2. In your existing Vim session run `:source debug.vim` from the project root.
+   For a fresh session use `vim -S debug.vim src/main.c`.
+3. Wait for GDB to start. Run `:StmAttach` in the source window when ready
+   to halt the board. Attaching can interrupt USB timing. No flash or reset
+   command is issued by this script.
+4. Use `:Gdb` to enter the GDB pane. For the USB control error, try
+
+   ```gdb
+   hbreak usbh_ctlreq.c:1179
+   continue
+   ```
+
+   When it stops, try `bt`, `info locals` and `x/wx 0x40040018` (GINTMSK).
+   Use Ctrl-W twice to switch panes. In the source pane use `:Break` at
+   the cursor, `:Clear`, `:Step`, `:Over`, `:Finish`, `:Continue`, or `:Stop`.
+   Use `K` over a variable to inspect it while stopped.
+5. Stop execution with `:Stop` if running, then use `:StmDetach` to release
+   the target (normally resumes execution). Type `quit` in GDB to close Termdebug.
+
+Requires Vim with +terminal and Termdebug. The script uses the local Ubuntu
+GDB package first, then gdb-multiarch or arm-none-eabi-gdb on PATH.
+To recreate the local debugger on Ubuntu after deleting build/vim-debug, run
+
+```sh
+mkdir -p build/vim-debug
+(cd build/vim-debug && apt-get download gdb-multiarch && dpkg-deb -x gdb-multiarch*.deb .)
+```

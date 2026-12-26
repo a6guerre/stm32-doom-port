@@ -62,9 +62,9 @@
                             
 #if (USBH_DEBUG_LEVEL > 1)
 
-#define  USBH_ErrLog(...)   printk("ERROR: ") ;\
-                            printk(__VA_ARGS__);\
-                            printk("\n");
+#define USBH_ErrLog(fmt, ...) \
+    printk("ERROR: %s:%d %s(): " fmt "\n", \
+           __FILE__, __LINE__, __func__, ##__VA_ARGS__)
 #else
 #define USBH_ErrLog(...)   
 #endif

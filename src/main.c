@@ -1,5 +1,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <stm32f4xx.h>
 
 #include "usb_host.h"
 
@@ -20,6 +21,13 @@ int main(void)
     }
 
     LOG_INF("USB host initialized");
+
+    /* Diagnostic override: unmask the five USB host interrupt sources once. */
+    uint32_t mask_before = USB_OTG_HS->GINTMSK;
+    USB_OTG_HS->GINTMSK |= USB_OTG_GINTMSK_SOFM | USB_OTG_GINTMSK_RXFLVLM |
+                           USB_OTG_GINTMSK_PRTIM | USB_OTG_GINTMSK_HCIM |
+                           USB_OTG_GINTMSK_DISCINT;
+    LOG_INF("GINTMSK: 0x%08x -> 0x%08x", mask_before, USB_OTG_HS->GINTMSK);
 
     bool was_ready = false;
     int64_t last_log = k_uptime_get();
