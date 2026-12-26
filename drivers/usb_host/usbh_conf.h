@@ -26,8 +26,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-uint32_t usb_hcint0_snapshot(void);
-
 /* Exported types ------------------------------------------------------------*/
 #define USBH_MAX_NUM_ENDPOINTS                2
 #define USBH_MAX_NUM_INTERFACES               2
@@ -36,7 +34,7 @@ uint32_t usb_hcint0_snapshot(void);
 #define USBH_KEEP_CFG_DESCRIPTOR              0
 #define USBH_MAX_SIZE_CONFIGURATION           0x200
 #define USBH_MAX_DATA_BUFFER                  0x200
-#define USBH_DEBUG_LEVEL                      3U
+#define USBH_DEBUG_LEVEL                      2U
 #define USBH_USE_OS                           0U
     
 /* Exported constants --------------------------------------------------------*/
@@ -53,32 +51,16 @@ uint32_t usb_hcint0_snapshot(void);
 #define USBH_memset               memset
 #define USBH_memcpy               memcpy
     
- /* DEBUG macros */  
-#if (USBH_DEBUG_LEVEL > 0)
-#define  USBH_UsrLog(...)   printk(__VA_ARGS__);\
-                            printk("\n");
-#else
-#define USBH_UsrLog(...)   
-#endif 
-                            
-                            
+#define USBH_UsrLog(...)
+#define USBH_DbgLog(...)
 #if (USBH_DEBUG_LEVEL > 1)
 
 #define USBH_ErrLog(fmt, ...) \
-    printk("ERROR: %s:%d %s(): " fmt "\n", \
-           __FILE__, __LINE__, __func__, ##__VA_ARGS__)
+    printk("USB error: " fmt "\n", ##__VA_ARGS__)
 #else
 #define USBH_ErrLog(...)   
 #endif
 
-#if (USBH_DEBUG_LEVEL > 2)                         
-#define  USBH_DbgLog(...)   printk("DEBUG : ") ;\
-                            printk(__VA_ARGS__);\
-                            printk("\n");
-#else
-#define USBH_DbgLog(...)                         
-#endif
-                            
 /* Exported functions ------------------------------------------------------- */
 
 #endif /* __USB_CONF_H */

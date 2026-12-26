@@ -1,16 +1,21 @@
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <stm32f4xx.h>
 
 #include "usb_host.h"
 
 LOG_MODULE_REGISTER(main);
 
-extern volatile uint32_t usb_irq_count;
-extern volatile uint32_t usb_sof_count;
+static const struct gpio_dt_spec heartbeat = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
 int main(void)
 {
+    bool blink = gpio_is_ready_dt(&heartbeat) &&
+                 gpio_pin_configure_dt(&heartbeat, GPIO_OUTPUT_INACTIVE) == 0;
+    if (!blink) {
+        LOG_WRN("Heartbeat LED unavailable");
+    }
+
     LOG_INF("Starting USB host");
 
     int ret = usb_host_init();
@@ -22,10 +27,8 @@ int main(void)
 
     LOG_INF("USB host initialized");
 
-    LOG_INF("GINTMSK: 0x%08x", USB_OTG_HS->GINTMSK);
-
     bool was_ready = false;
-    int64_t last_log = k_uptime_get();
+    int64_t last_toggle = k_uptime_get();
 
     while (1) {
         usb_host_process();
@@ -43,13 +46,17 @@ int main(void)
 
         was_ready = ready;
 
-        int64_t now = k_uptime_get();
-        if (now - last_log >= 1000) {
-            LOG_INF("USB IRQ: %u, SOF: %u", usb_irq_count, usb_sof_count);
-            last_log = now;
+        if (blink && k_uptime_get() - last_toggle >= 500) {
+            last_toggle = k_uptime_get();
+            if (gpio_pin_toggle_dt(&heartbeat) != 0) {
+                LOG_WRN("Heartbeat LED toggle failed");
+                blink = false;
+            }
         }
 
         k_busy_wait(1000U);
+        /* Let the equal-priority logger run without sleeping the USB thread. */
+        k_yield();
     }
 
     return 0;

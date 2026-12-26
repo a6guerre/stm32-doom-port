@@ -18,7 +18,6 @@
 /* Includes ------------------------------------------------------------------*/
 #include <zephyr/kernel.h>
 #include <zephyr/irq.h>
-#include <zephyr/sys/atomic.h>
 #include "stm32f4xx_hal.h"
 #include "usbh_core.h"
 
@@ -28,24 +27,8 @@
 
 /* Private variables ---------------------------------------------------------*/
 HCD_HandleTypeDef hhcd;
-volatile uint32_t usb_irq_count = 0;
-volatile uint32_t usb_sof_count = 0;
-static atomic_t hcint0;
-
-uint32_t usb_hcint0_snapshot(void)
-{
-  return atomic_get(&hcint0);
-}
-
 static void usb_hcd_isr(const void *arg)
 {
-  usb_irq_count++;
-  /* Preserve transaction flags even if the halt arrives in a later IRQ. */
-  uint32_t USBx_BASE = (uint32_t)USB_OTG_HS;
-  if ((USB_OTG_HS->GINTSTS & USB_OTG_GINTSTS_HCINT) &&
-      (USBx_HOST->HAINT & BIT(0))) {
-    atomic_or(&hcint0, USBx_HC(0)->HCINT);
-  }
   HAL_HCD_IRQHandler((HCD_HandleTypeDef *)arg);
 }
 
@@ -122,7 +105,6 @@ void HAL_HCD_MspDeInit(HCD_HandleTypeDef *hhcd)
   */
 void HAL_HCD_SOF_Callback(HCD_HandleTypeDef *hhcd)
 {
-  usb_sof_count++;
   USBH_LL_IncTimer (hhcd->pData);
 }
 
@@ -375,9 +357,6 @@ USBH_StatusTypeDef USBH_LL_SubmitURB(USBH_HandleTypeDef *phost,
                                      uint8_t do_ping ) 
 {
 
-  if (pipe == 0U) {
-    atomic_clear(&hcint0);
-  }
   HAL_HCD_HC_SubmitRequest(phost->pData,pipe,
                            direction,
                            ep_type,  

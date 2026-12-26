@@ -10,7 +10,7 @@ manifest:
           - fatfs
     - name: hal_stm32
       url: https://github.com/a6guerre/hal_stm32.git
-      revision: 8845c3c85b906f8df6cf52c53d59be1caa396009
+      revision: 31d359cabf822e03251d087e51f02f7be6353e52
       path: modules/hal/stm32
     - name: stm32-usb-host
       url: https://github.com/STMicroelectronics/stm32-mw-usb-host.git
