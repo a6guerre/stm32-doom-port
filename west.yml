@@ -8,5 +8,11 @@ manifest:
         name-allowlist:
           - cmsis
           - hal_stm32
+          - fatfs
+    - name: stm32-usb-host
+      url: https://github.com/STMicroelectronics/stm32-mw-usb-host.git
+      revision: master
+      path: modules/lib/stm32_usb_host
+
   self:
     path: stm32-doom-port

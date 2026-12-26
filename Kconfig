@@ -1,0 +1,11 @@
+mainmenu "Doom STM32 Application"
+
+source "Kconfig.zephyr"
+
+config APP_USB_HOST
+    bool "Enable custom STM32 USB host"
+    depends on HAS_STM32CUBE
+    select USE_STM32_HAL_HCD
+    select USE_STM32_HAL_GPIO
+    select USE_STM32_LL_USB
+    default y

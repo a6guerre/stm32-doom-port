@@ -1,31 +1,52 @@
 #include <zephyr/kernel.h>
-#include <zephyr/drivers/gpio.h>
+#include <zephyr/logging/log.h>
 
-#define LED_NODE DT_ALIAS(led0)
+#include "usb_host.h"
 
-static const struct gpio_dt_spec led =
-    GPIO_DT_SPEC_GET(LED_NODE, gpios);
+LOG_MODULE_REGISTER(main);
+
+extern volatile uint32_t usb_irq_count;
+extern volatile uint32_t usb_sof_count;
 
 int main(void)
 {
-    int ret;
+    LOG_INF("Starting USB host");
 
-    if (!gpio_is_ready_dt(&led)) {
-        return -ENODEV;
-    }
+    int ret = usb_host_init();
 
-    ret = gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
-    if (ret < 0) {
+    if (ret != 0) {
+        LOG_ERR("USB host init failed: %d", ret);
         return ret;
     }
 
+    LOG_INF("USB host initialized");
+
+    bool was_ready = false;
+    int64_t last_log = k_uptime_get();
+
     while (1) {
-        ret = gpio_pin_toggle_dt(&led);
-        if (ret < 0) {
-            return ret;
+        usb_host_process();
+
+        bool ready = usb_host_is_ready();
+
+        if (ready && !was_ready) {
+            LOG_INF("USB mass storage ready");
+            usb_host_test_read();
         }
 
-        k_msleep(500);
+        if (!ready && was_ready) {
+            LOG_INF("USB mass storage no longer ready");
+        }
+
+        was_ready = ready;
+
+        int64_t now = k_uptime_get();
+        if (now - last_log >= 1000) {
+            LOG_INF("USB IRQ: %u, SOF: %u", usb_irq_count, usb_sof_count);
+            last_log = now;
+        }
+
+        k_msleep(1);
     }
 
     return 0;
