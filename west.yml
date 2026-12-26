@@ -7,11 +7,14 @@ manifest:
       import:
         name-allowlist:
           - cmsis
-          - hal_stm32
           - fatfs
+    - name: hal_stm32
+      url: https://github.com/a6guerre/hal_stm32.git
+      revision: 8845c3c85b906f8df6cf52c53d59be1caa396009
+      path: modules/hal/stm32
     - name: stm32-usb-host
       url: https://github.com/STMicroelectronics/stm32-mw-usb-host.git
-      revision: master
+      revision: a0af5b240c9c18f09be52073c79694a91b8e000f
       path: modules/lib/stm32_usb_host
 
   self:

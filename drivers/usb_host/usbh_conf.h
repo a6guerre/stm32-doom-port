@@ -26,6 +26,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+uint32_t usb_hcint0_snapshot(void);
+
 /* Exported types ------------------------------------------------------------*/
 #define USBH_MAX_NUM_ENDPOINTS                2
 #define USBH_MAX_NUM_INTERFACES               2
