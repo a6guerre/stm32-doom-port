@@ -10,6 +10,7 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
     usb_host.c
+    usb_disk.c
     usbh_conf.c
     ${USBH_ROOT}/Core/Src/usbh_core.c
     ${USBH_ROOT}/Core/Src/usbh_ctlreq.c

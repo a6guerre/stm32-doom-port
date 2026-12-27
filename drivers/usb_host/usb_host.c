@@ -60,6 +60,62 @@ bool usb_host_is_ready(void)
     return USBH_MSC_IsReady(&host) != 0;
 }
 
+int usb_host_get_geometry(uint32_t *sector_count, uint32_t *sector_size)
+{
+    MSC_LUNTypeDef info;
+
+    if (!sector_count || !sector_size) {
+        return -EINVAL;
+    }
+
+    if (!usb_host_is_ready() || !USBH_MSC_UnitIsReady(&host, 0)) {
+        return -EAGAIN;
+    }
+
+    if (USBH_MSC_GetLUNInfo(&host, 0, &info) != USBH_OK ||
+        info.capacity.block_size == 0U) {
+        return -EIO;
+    }
+
+    /* ST stores the inclusive last LBA from READ CAPACITY(10). */
+    if (info.capacity.block_nbr == UINT32_MAX) {
+        return -EOVERFLOW;
+    }
+
+    *sector_count = info.capacity.block_nbr + 1U;
+    *sector_size = info.capacity.block_size;
+    return 0;
+}
+
+int usb_host_read_sectors(uint8_t *buf, uint32_t start_sector, uint32_t num_sectors)
+{
+    uint32_t sector_count, sector_size;
+
+    if (!buf || num_sectors == 0U) {
+        return -EINVAL;
+    }
+
+    int rc = usb_host_get_geometry(&sector_count, &sector_size);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (start_sector >= sector_count || num_sectors > sector_count - start_sector) {
+        return -EINVAL;
+    }
+
+    /* READ(10) encodes the block count in two bytes. */
+    if (num_sectors > UINT16_MAX) {
+        return -EOVERFLOW;
+    }
+
+    if (USBH_MSC_Read(&host, 0, start_sector, buf, num_sectors) != USBH_OK) {
+        return -EIO;
+    }
+
+    return 0;
+}
+
 int usb_host_test_read(void)
 {
     MSC_LUNTypeDef info;

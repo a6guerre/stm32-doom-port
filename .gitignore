@@ -56,3 +56,7 @@ dkms.conf
 
 # Local ARM debugger package
 /build/vim-debug/
+
+# Vim ctags index and temporary output
+/tags
+/tags.??????

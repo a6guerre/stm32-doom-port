@@ -45,6 +45,20 @@ The application owns the west manifest. It pins Zephyr v3.7.0 and imports
 CMSIS and the STM32 HAL. Run `west update` again after changing dependency
 revisions. Keep the application, Zephyr and modules together in the workspace.
 
+## Vim source navigation
+
+Run `./gen-tags.sh` from the application root with Universal Ctags installed
+and the west workspace set up. Open Vim from that directory. The local
+`tags` file covers the application (including new source files), Zephyr and
+checked-out west modules. STM32Cube entries focus on F4 and the F429 device
+header. Generated build files are excluded.
+
+Use `Ctrl-]` on a symbol to jump, `Ctrl-T` to return, or
+`:tselect disk_access_read` to choose a match. If Vim started in another
+directory, run `:set tags^=~/zephyrproject/stm32-doom-port/tags`.
+Regenerate with `:!./gen-tags.sh` from the project root after edits or
+`west update`, since the index stores line numbers.
+
 ## One-command build
 
 Run the script from the application directory.
