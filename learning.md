@@ -315,3 +315,102 @@ The green heartbeat shares main's execution context. A long blocking read delays
 - [Zephyr 3.7 Disk Access](https://docs.zephyrproject.org/3.7.0/services/storage/disk/access.html) and the local `../zephyr/include/zephyr/storage/disk_access.h` for the caller-facing contract.
 - [FatFs disk_read](https://elm-chan.org/fsw/ff/doc/dread.html) and [disk_ioctl](https://elm-chan.org/fsw/ff/doc/dioctl.html) for buffer handling, multi-sector requests and geometry units.
 - Local ST comparison project in `~/STM32CubeF4/Projects/STM32F429I-Discovery/Applications/FatFs/FatFs_USBDisk`. Compare `Src/usbh_conf.c` and `Src/main.c` with this port. The Zephyr disk adapter will occupy a different integration point from the Cube example's disk I/O layer.
+
+## 9. From a verified WAD header to a memory budget
+
+**Hardware update after the first eight sections.** The disk adapter is now in place. The board mounted the USB volume read-only and read the 12-byte header of `USB:/DOOM1.WAD` at 982 ms after boot. The test used FatFs directly through `f_mount()`, `f_open()` and `f_read()`, with Zephyr Disk Access underneath. Automatic formatting was disabled. The earlier mount exercises describe the bring-up plan. This run did not establish the partition layout or FAT variant.
+
+| Observed value | Interpretation |
+|---|---|
+| `IWAD` | The four-byte signature identifies a base game archive. |
+| 4,196,020 bytes | File length reported by FatFs. |
+| 1,264 lumps | Number of entries expected in the WAD directory. A lump is a named range of bytes, sometimes a zero-length marker. |
+| 4,175,796 | Byte offset of the directory from the start of the file. |
+
+A directory entry contains a four-byte file offset, a four-byte length and an eight-byte name. For this file, the directory ends exactly at EOF.
+
+```text
+1,264 × 16                    =    20,224 directory bytes
+4,175,796 + 20,224            = 4,196,020 bytes
+```
+
+This checks the header against the file length. We still need to read the directory and validate each entry. The 982 ms timestamp includes boot and enumeration. It tells us nothing yet about how fast the entire archive will load.
+
+### Can the whole WAD stay in memory?
+
+Yes, the archive fits in the board's external **SDRAM**. The remaining question is how much space the game needs alongside it. The generated devicetree in `../build/doom/zephyr/zephyr.dts` describes `SDRAM2` at `0xD0000000` with length `0x00800000`. Confirm the controller works and reserve space in the linker layout before writing there.
+
+| Resource | Capacity or use |
+|---|---:|
+| Internal flash | 2 MiB |
+| Internal SRAM | 192 KiB |
+| Core-coupled memory (CCM) | 64 KiB |
+| External SDRAM | 8,388,608 bytes (8 MiB) |
+| Full copy of this WAD | 4,196,020 bytes |
+| External SDRAM left before other allocations | 4,192,588 bytes |
+
+**A 4 MiB reservation would overflow by 1,716 bytes.** Use the actual file length and account for alignment, framebuffers, allocator overhead and any other sections already placed in SDRAM. The memory regions have different access properties, so budget each separately.
+
+```text
+Startup
+  USB drive → MSC → Zephyr Disk Access → FatFs → reserved SDRAM image
+                                                   │
+Gameplay                                           ├─ directory lookup
+                                                   └─ lump bytes at file offsets
+```
+
+If every later read comes from this image, the drive can be closed and unmounted after verification. Random USB read latency then drops out of the gameplay budget. Measure sequential loading time first. A random USB benchmark becomes useful again if the engine streams any assets from the drive.
+
+## 10. Reading Doom's WAD loader and zone allocator
+
+Start with one question. **If the WAD is already resident, what does a cache miss still allocate?** Use the original id Software source below as a reading guide. Check the actual engine revision selected for the port before relying on its ownership rules.
+
+### Follow a single lump
+
+1. In [w_wad.h](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/w_wad.h), compare the on-disk header and directory entries with the in-memory lump metadata. Which fields describe the file, and which fields belong to the loader?
+2. In [w_wad.c](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/w_wad.c), follow `W_InitMultipleFiles()` into `W_AddFile()`. Find where the directory is read and where the cache pointer array is initialized. Estimate their RAM use separately from the raw 20,224-byte directory.
+3. Trace `W_CheckNumForName()`, `W_GetNumForName()` and `W_LumpLength()`. Check the search direction and what happens when a name appears twice.
+4. Compare `W_ReadLump()` with [W_CacheLumpNum() and W_CacheLumpName()](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/w_wad.c#L444-L478). Draw the caller's destination buffer on one side and the cache slot on the other. Who owns each?
+5. Read the lifetime tags in [z_zone.h](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/z_zone.h). In [z_zone.c](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/z_zone.c), follow `Z_Init()`, `Z_Malloc()`, `Z_Free()`, `Z_FreeTags()` and `Z_ChangeTag2()`. Watch what happens to the owner's pointer when a purgeable block is reclaimed.
+
+### Why a memory-backed file can still cost two copies
+
+On a cache miss, the original `W_CacheLumpNum()` allocates a zone block and calls `W_ReadLump()` to fill it. A cache hit can change the block's lifetime tag. Replacing file reads with memory copies removes USB latency, but each cached lump can still occupy space twice.
+
+```text
+Reserved WAD image                 Doom zone
+┌──────────────────────┐          ┌────────────────────────┐
+│ Lump A bytes         │──copy───→│ Cached lump A          │
+│ Lump B bytes         │          │ Level allocations      │
+│ Directory            │          │ Other runtime data     │
+└──────────────────────┘          └────────────────────────┘
+```
+
+A direct view into the WAD would begin at `wad_base + lump_offset`. Before trying that optimization, check the following for one real caller.
+
+- **Bounds.** Validate `offset <= file_size` and `length <= file_size - offset` before forming the view. For the directory, check `count <= (file_size - directory_offset) / 16` after checking the offset.
+- **Mutability.** Does the caller modify the lump, convert fields in place or build a different runtime representation?
+- **Alignment.** Can the caller safely read the data at that byte offset on a Cortex-M4?
+- **Ownership.** Can the pointer reach `Z_Free()` or `Z_ChangeTag()`? A pointer inside the archive lacks the zone allocator's block header. Passing it to those operations can corrupt memory.
+- **Lifetime.** Does anything expect a purge to clear the cache slot? How long must the original archive stay at the same address?
+
+For the first experiment, keep the allocator contract intact and measure duplicate storage. That gives a baseline for deciding whether direct access justifies changing the cache.
+
+## 11. Choosing a storage strategy
+
+| Approach | SDRAM cost | Gameplay I/O | First measurement |
+|---|---|---|---|
+| Stream through FatFs with the original cache | Zone and file buffers, no full image | Cache misses can wait on USB | Worst-case seek and read time for actual lump requests |
+| Copy the whole WAD and retain the original cache | Image plus zone, including duplicate lump bytes | Memory copies on misses | Peak zone usage and largest allocation that must succeed |
+| Copy the WAD and borrow selected immutable lumps | Image plus zone for writable or transformed data | Direct reads where ownership permits | Bytes saved, frame times and correctness under cache pressure |
+
+### Suggested experiments, in order
+
+1. **Validate external SDRAM.** Check the map file and use a reserved test area. Exercise different bit patterns and address boundaries without overwriting live buffers. A devicetree entry alone cannot establish reliable memory operation.
+2. **Load the WAD sequentially.** Check `f_size()` against the reservation, read in bounded chunks and verify each return code and byte count. Time the copy separately from mount, verification and UART output. Compute MiB/s as `bytes × 1000 / (elapsed_ms × 1048576)`.
+3. **Verify the image.** Compare a checksum against the same file on the host, decode the header from SDRAM and validate the directory ranges. Close and unmount, then repeat selected reads using only the image.
+4. **Measure the zone.** Trace one cold miss, one cache hit and one purge. Record peak live bytes, duplicate lump bytes and the largest free block across a level transition. Total free memory can hide fragmentation.
+5. **Measure contention.** Repeat the workload with LTDC fetching a framebuffer and, if used, DMA2D active. Compare worst-case frame time with the display idle and active. The CPU, display and graphics transfers may all compete for SDRAM bandwidth.
+6. **Choose based on the constraint.** If the complete image and original cache fit with enough headroom and meet frame deadlines, keep that simpler design. If memory pressure dominates, identify the largest safe direct-access candidates. If the image itself crowds out runtime data, revisit streaming and benchmark the actual USB access pattern.
+
+**Design checkpoint.** Pick one lump and explain its path from file offset to consumer, who can modify it, who can free it and what happens when a level ends. That answer tells you which cache responsibilities remain even when storage latency disappears.
